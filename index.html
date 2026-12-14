@@ -466,6 +466,8 @@
     .tw-dc{background:var(--surface);border-radius:var(--radius-md);border:1px solid var(--border-light);box-shadow:var(--shadow-sm);overflow:visible;transition:box-shadow .15s,border-color .15s}
     .tw-dc.tw-today{border-color:var(--primary);box-shadow:0 0 0 1.5px var(--primary),var(--shadow-sm)}
     .tw-dc.tw-past{opacity:.72}
+    /* ＋選單開啟中的那一天：取消半透明並抬高圖層，避免選單變透明或被下一天的卡片蓋住（點到別的項目） */
+    .tw-dc.tw-drop-open{opacity:1;position:relative;z-index:450}
     .tw-dc.tw-has-ov{border-left:3px solid var(--danger)}
     .tw-dc.tw-drag-over{background:#f0effe;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary)!important}
     /* Day header */
@@ -788,10 +790,14 @@
       <div style="font-size:12px;color:var(--text-muted);margin-top:2px" id="tw-dly-name"></div>
     </div>
   </div>
-  <div class="tw-dlygrid" style="grid-template-columns:repeat(5,1fr)">
+  <!-- 1～7 天＋自選，排成 4×2 -->
+  <div class="tw-dlygrid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     <button class="tw-dlyopt" onclick="twApplyDelay(1)"><div class="tw-dn">1</div><div class="tw-du">天</div></button>
     <button class="tw-dlyopt" onclick="twApplyDelay(2)"><div class="tw-dn">2</div><div class="tw-du">天</div></button>
     <button class="tw-dlyopt" onclick="twApplyDelay(3)"><div class="tw-dn">3</div><div class="tw-du">天</div></button>
+    <button class="tw-dlyopt" onclick="twApplyDelay(4)"><div class="tw-dn">4</div><div class="tw-du">天</div></button>
+    <button class="tw-dlyopt" onclick="twApplyDelay(5)"><div class="tw-dn">5</div><div class="tw-du">天</div></button>
+    <button class="tw-dlyopt" onclick="twApplyDelay(6)"><div class="tw-dn">6</div><div class="tw-du">天</div></button>
     <button class="tw-dlyopt" onclick="twApplyDelay(7)"><div class="tw-dn">7</div><div class="tw-du">天</div></button>
     <button class="tw-dlyopt" onclick="twToggleCustomDate()"><div class="tw-dn"><span class="material-symbols-outlined" style="font-size:20px;margin-top:2px">calendar_month</span></div><div class="tw-du">自選</div></button>
   </div>
@@ -901,6 +907,7 @@
   <div class="shop-sub-tabs">
     <button class="shop-stab on" id="shop-st-buy" onclick="shopSetSub('buy')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">shopping_cart</span> 待購買</button>
     <button class="shop-stab" id="shop-st-done" onclick="shopSetSub('done')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">task_alt</span> 已購買</button>
+    <button class="shop-stab" id="shop-st-stats" onclick="shopSetSub('stats')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">bar_chart</span> 月統計</button>
     <button class="shop-stab" id="shop-st-restock" onclick="shopSetSub('restock')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">inventory_2</span> 補貨追蹤<span id="shop-restock-badge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:0 5px;font-size:9px;margin-left:3px;font-weight:700"></span></button>
   </div>
   <div id="shop-buy-panel" class="shop-body">
@@ -995,6 +1002,9 @@
     <div class="shop-body" style="padding-top:0">
       <div id="shop-done-list"></div>
     </div>
+  </div>
+  <div id="shop-stats-panel" style="display:none;max-width:640px;margin:0 auto;padding:10px 14px 90px">
+    <div id="shop-stats-body"></div>
   </div>
   <div id="shop-restock-panel" style="display:none;max-width:640px;margin:0 auto;padding:6px 0">
     <div id="shop-restock-list"></div>
@@ -2102,7 +2112,7 @@ function setAreaSelect(area){
 }
 function autoCalcReminder(){
   const ld=document.getElementById('hw-last-date').value,f=parseInt(document.getElementById('hw-frequency').value);
-  if(ld&&f>0){let r=addD(ld,f);if(document.getElementById('hw-weekend-toggle').classList.contains('on'))r=nextWeekend(r);document.getElementById('hw-reminder').value=r;}
+  if(ld&&f>0){let r=addD(ld,f);if(r<todayStr)r=todayStr; /* 規則變更不回溯：算出來已過期就從今天開始 */if(document.getElementById('hw-weekend-toggle').classList.contains('on'))r=nextWeekend(r);document.getElementById('hw-reminder').value=r;}
 }
 document.getElementById('hw-frequency').addEventListener('input',autoCalcReminder);
 document.getElementById('hw-weekend-toggle').addEventListener('click',()=>setTimeout(autoCalcReminder,0));
@@ -2112,7 +2122,15 @@ function saveTask(){
   const title=document.getElementById('task-title').value.trim();if(!title){showToast('請輸入任務名稱','error');return}
   const id=document.getElementById('taskEditId').value,ex=id?tasks.find(x=>x.id==id):null;
   const ft=document.getElementById('task-freq-type').value,fv=ft!=='none'?parseInt(document.getElementById('task-freq-val').value)||0:0;
-  const obj={id:id||Date.now().toString(),title,description:document.getElementById('task-desc').value.trim(),plannedDate:document.getElementById('task-date').value,priority:document.getElementById('task-priority').value,freqType:ft,freqVal:fv,status:ex?ex.status:'待辦',createdAt:ex?ex.createdAt:new Date().toISOString(),owner:taskOwnerForm};
+  // 保留既有的完成紀錄／額外排程日／本次備註等欄位（之前修改任務會把它們清掉）
+  const obj={...(ex||{}),id:id||Date.now().toString(),title,description:document.getElementById('task-desc').value.trim(),plannedDate:document.getElementById('task-date').value,priority:document.getElementById('task-priority').value,freqType:ft,freqVal:fv,status:ex?ex.status:'待辦',createdAt:ex?ex.createdAt:new Date().toISOString(),owner:taskOwnerForm};
+  // 新增或修改頻率規則：只影響今天以後，之前的日期不產生逾期待辦
+  const ruleChanged=!ex||(ex.freqType||'none')!==ft||(ex.freqVal||0)!==fv;
+  if(ft!=='none'&&fv>0&&ruleChanged){
+    obj.freqStart=todayStr;
+    delete obj.daysNextFrom;
+    if(ft==='days')obj.plannedDate=_daysFirstOnOrAfter(obj.plannedDate,fv,todayStr);
+  }
   if(id)tasks=tasks.map(x=>x.id==id?obj:x);else tasks.push(obj);
   saveData();closeModal('taskModal');renderAll();
 }
@@ -2128,6 +2146,14 @@ function saveHousework(){
   // 這裡改成先取出既有資料再覆蓋表單欄位，新增時 existing 為 undefined 則沿用原本行為。
   const existing=id?housework.find(x=>x.id==id):null;
   const obj={...(existing||{}),id:id||Date.now().toString(),name,area,frequency:parseInt(document.getElementById('hw-frequency').value)||0,lastCompleted:document.getElementById('hw-last-date').value,reminderDate,notes:document.getElementById('hw-notes').value.trim(),weekendMode};
+  // 手動調整「上次完成日期」：把該日記入完成紀錄，To do 那天才會顯示已完成
+  // 若是「更正」既有的上次完成日，舊日期的完成紀錄一併移除（以新日期取代）
+  if(obj.lastCompleted&&(!existing||existing.lastCompleted!==obj.lastCompleted)){
+    let hist=[...(obj.history||[])];
+    if(existing&&existing.lastCompleted)hist=hist.filter(x=>x!==existing.lastCompleted);
+    if(!hist.includes(obj.lastCompleted))hist.push(obj.lastCompleted);
+    obj.history=hist;
+  }
   if(id)housework=housework.map(x=>x.id==id?obj:x);else housework.push(obj);
   saveData();closeModal('houseworkModal');renderAll();
 }
@@ -2140,9 +2166,9 @@ function markHouseworkDone(id){
     let nr=h.frequency>0?addD(todayStr,h.frequency):h.reminderDate;
     if(h.weekendMode&&nr)nr=nextWeekend(nr);
     
-    // 將目前的提醒日加入歷史紀錄
-    const history = h.history || [];
-    if(h.reminderDate && !history.includes(h.reminderDate)) history.push(h.reminderDate);
+    // 將「完成日（今天）」加入歷史紀錄，與上次完成日一致，To do 今天會顯示已完成
+    const history = [...(h.history || [])];
+    if(!history.includes(todayStr)) history.push(todayStr);
     
     return{...h,lastCompleted:todayStr,reminderDate:nr, history};
   });
@@ -3352,14 +3378,7 @@ function _twRenderDropItems(d) {
   if(!itemsDiv) return;
   const allTaskTemplates = tasks.filter(t=>!t.templateId).sort((a,b)=>a.title.localeCompare(b.title,'zh-TW'));
   const allHw = [...housework].sort((a,b)=>a.name.localeCompare(b.name,'zh-TW'));
-  const assignedTaskIds = new Set([
-    ...tasks.filter(t=>t.plannedDate===d).map(t=>t.templateId||t.id),
-    ...tasks.filter(t=>t.extraDates&&t.extraDates.includes(d)).map(t=>t.id)
-  ]);
-  const assignedHwIds = new Set([
-    ...housework.filter(h=>h.reminderDate===d).map(h=>h.id),
-    ...housework.filter(h=>h.extraDates&&h.extraDates.includes(d)).map(h=>h.id)
-  ]);
+  const {taskIds:assignedTaskIds,hwIds:assignedHwIds}=_twAssignedIds(d);
   const searchQ = twDropSearch.trim().toLowerCase();
   let inner = '';
   if(twDropTab === 'task'){
@@ -3374,6 +3393,27 @@ function _twRenderDropItems(d) {
     else{ filtered.forEach(h=>{ const already=assignedHwIds.has(h.id); inner+=`<button onclick="twAssignHw('${h.id}','${d}',event)" class="tw-hwo ${already?'tw-alr':''}">${h.name}${already?'<span class="tw-anote">已排</span>':''}</button>`; }); }
   }
   itemsDiv.innerHTML = inner;
+}
+// 某天「已排」的任務模板／家事 id：除了主日期與額外排程日，也把定期任務自動產生的
+// 每N天、每月X號排程算進去，避免同一天重複加入、或加入後畫面沒出現
+function _twAssignedIds(d, sched){
+  const taskIds=new Set([
+    ...tasks.filter(t=>t.plannedDate===d).map(t=>t.templateId||t.id),
+    ...tasks.filter(t=>t.extraDates&&t.extraDates.includes(d)).map(t=>t.id)
+  ]);
+  const hwIds=new Set([
+    ...housework.filter(h=>h.reminderDate===d).map(h=>h.id),
+    ...housework.filter(h=>h.extraDates&&h.extraDates.includes(d)).map(h=>h.id)
+  ]);
+  (sched||twGetSchedule()).forEach(s=>{
+    if(s.date!==d)return;
+    let bid=_twBaseId(s.id,s.type);
+    if(_isDaysDid(bid))bid=_parseDaysDid(bid).realId;
+    if(s.type==='hw'){hwIds.add(bid);return;}
+    const t=tasks.find(x=>x.id===bid);
+    taskIds.add(t&&t.templateId?t.templateId:bid);
+  });
+  return {taskIds,hwIds};
 }
 function twSetDropSearch(q, e) {
   if(e) e.stopPropagation();
@@ -3413,10 +3453,31 @@ function twJumpToDate(dateStr){
   setTimeout(()=>document.getElementById('tw-dr-'+dateStr)?.scrollIntoView({behavior:'smooth',block:'center'}),80);
 }
 
+// 定期任務「頻率規則生效日」：新增或修改頻率時記錄為當天；舊資料沒有此欄位時以建立日為準
+function _freqStartOf(t){
+  if(t.freqStart)return t.freqStart;
+  if(t.createdAt){const d=new Date(t.createdAt);if(!isNaN(d))return toLD(d);}
+  return '';
+}
+// 每N天序列中，第一個 ≥ target 的日期（start 為空時回傳 target）
+function _daysFirstOnOrAfter(start,n,target){
+  if(!start)return target;
+  if(start>=target||!(n>0))return start;
+  return addD(start,Math.ceil(daysBetween(start,target)/n)*n);
+}
+
 // Build schedule from tasks + housework
 function twGetSchedule(){
   const sched=[];
   const today=new Date(NOW);
+  function _pushTaskExtras(t){
+    if(!(t.extraDates&&t.extraDates.length))return;
+    t.extraDates.forEach(ed=>{
+      const edSt=(t.extraDatesStatus&&t.extraDatesStatus[ed])==='已完成'?'done':'pending';
+      sched.push({id:t.id+'::extra::'+ed,type:'task',title:t.title,date:ed,
+        status:edSt,isTask:true});
+    });
+  }
 
   // ── 預處理：建立「月定期任務」的 instance 索引 ────────────────
   // instanceMap: templateId+'_'+plannedDate → instance（自然日期上的已完成/待辦 instance）
@@ -3467,6 +3528,7 @@ function twGetSchedule(){
     if(t.freqType==='monthly'&&t.freqVal>0){
       if(!matchOwner(t))return;
       const dom=t.freqVal;
+      const ruleStart=_freqStartOf(t); // 頻率規則生效日：之前的日期不產生待辦（避免新增/修改後跳出逾期）
       for(let mo=-2;mo<=6;mo++){
         const d=new Date(today.getFullYear(),today.getMonth()+mo,dom);
         if(d.getDate()!==dom)continue; // 該月無此日（如 2月沒有30號）
@@ -3474,6 +3536,7 @@ function twGetSchedule(){
         const key=t.id+'_'+dateStr;
         if(deferredNaturalDates.has(key))continue; // 此自然日期已被延後，略過 virtual
         const inst=monthlyInstanceMap[key];
+        if(!inst&&ruleStart&&dateStr<ruleStart)continue;
         if(inst){
           // 已有 instance：顯示其完成狀態
           sched.push({id:inst.id,type:'task',title:t.title,date:dateStr,
@@ -3485,6 +3548,7 @@ function twGetSchedule(){
             status:'pending',isTask:true,isMonthly:true,freqHint:'每月'+dom+'號'});
         }
       }
+      _pushTaskExtras(t); // 從 To do「＋」額外加排的日期
       return;
     }
 
@@ -3500,7 +3564,10 @@ function twGetSchedule(){
           status:'done',isTask:true,freqHint:`每${t.freqVal}天`});
       });
       // 從 daysBase 往後每 freqVal 天，顯示最多 90 天內、最多 15 筆待辦
+      // daysNextFrom：在 To do 把「之後某一次」移到別天時記錄的新起算日，
+      // 本次（daysBase）之後的下一次改從該日起算，再每 freqVal 天
       const maxDate=addD(todayStr,90);
+      const jumpTo=(t.daysNextFrom&&t.daysNextFrom>daysBase)?t.daysNextFrom:null;
       let cur=daysBase,idx=0;
       while(cur<=maxDate&&idx<15){
         // 已在 completionHistory 的日期跳過（已用 ::days:: 顯示）
@@ -3511,8 +3578,9 @@ function twGetSchedule(){
             status:'pending',isTask:true,freqHint:`每${t.freqVal}天`});
           idx++;
         }
-        cur=addD(cur,t.freqVal);
+        cur=(jumpTo&&cur===daysBase)?jumpTo:addD(cur,t.freqVal);
       }
+      _pushTaskExtras(t); // 從 To do「＋」額外加排的日期
       return;
     }
     // plannedDate 可能因「從該天移除」而被清空，此時只跳過那天，不能跳過整筆
@@ -3521,13 +3589,7 @@ function twGetSchedule(){
         status:t.status==='已完成'?'done':'pending',isTask:true});
     }
     // 額外排程日（即使 plannedDate 已清空，也必須繼續處理）
-    if(t.extraDates&&t.extraDates.length){
-      t.extraDates.forEach(ed=>{
-        const edSt=(t.extraDatesStatus&&t.extraDatesStatus[ed])==='已完成'?'done':'pending';
-        sched.push({id:t.id+'::extra::'+ed,type:'task',title:t.title,date:ed,
-          status:edSt,isTask:true});
-      });
-    }
+    _pushTaskExtras(t);
   });
 
   // ── 家事排程（維持原本邏輯）────────────────────────────────
@@ -3683,14 +3745,7 @@ function twRenderDay(d){
     }).join('');
   }
   // 抓取當天已排的任務與家事 ID，用來將選單中的項目標示為「已排」並反灰
-  const assignedTaskIds = new Set([
-    ...tasks.filter(t=>t.plannedDate===d).map(t=>t.templateId||t.id),
-    ...tasks.filter(t=>t.extraDates&&t.extraDates.includes(d)).map(t=>t.id)
-  ]);
-  const assignedHwIds = new Set([
-    ...housework.filter(h=>h.reminderDate===d).map(h=>h.id),
-    ...housework.filter(h=>h.extraDates&&h.extraDates.includes(d)).map(h=>h.id)
-  ]);
+  const {taskIds:assignedTaskIds,hwIds:assignedHwIds}=_twAssignedIds(d,sched);
 
   // 抓取「完整」的任務模板與家事清單，並依注音字母排序 (B)
   const allTaskTemplates = tasks.filter(t => !t.templateId).sort((a,b)=>a.title.localeCompare(b.title,'zh-TW'));
@@ -3737,9 +3792,9 @@ function twRenderDay(d){
       }
     }
 
-    dropHtml=`<div class="tw-adrop" id="tw-adrop-${d}" style="padding-top:0">${tabHtml}${searchHtml}<div class="tw-drop-items" style="padding:4px 0">${inner}</div></div>`;
+    dropHtml=`<div class="tw-adrop ${twDropFlip?'flip':''}" id="tw-adrop-${d}" style="padding-top:0">${tabHtml}${searchHtml}<div class="tw-drop-items" style="padding:4px 0">${inner}</div></div>`;
   }
-  return`<div class="tw-dc ${isToday?'tw-today':''} ${isPast?'tw-past':''} ${hasOv?'tw-has-ov':''}" id="tw-dr-${d}" data-date="${d}">
+  return`<div class="tw-dc ${isToday?'tw-today':''} ${isPast?'tw-past':''} ${hasOv?'tw-has-ov':''} ${isDropOpen?'tw-drop-open':''}" id="tw-dr-${d}" data-date="${d}">
     <div class="tw-dhdr" onclick="twToggleDay('${d}')">
       <div class="tw-ddate">
         <div class="tw-dow">${TW_DOW[dowIdx]}</div>
@@ -3762,9 +3817,18 @@ function twRenderDay(d){
 
 // ── Actions ──
 function twToggleDay(d){if(twOpenDays.has(d))twOpenDays.delete(d);else twOpenDays.add(d);twOpenDropDay=null;twRender()}
+// 選單方向在「打開時」依按鈕上下可用空間決定一次，之後切換任務/家事頁籤或搜尋都沿用，
+// 不再依清單長短各自判斷（之前任務、家事項目數不同，方向會一上一下）
+let twDropFlip=false;
 function twToggleDrop(d,e){
-  e.stopPropagation();twOpenDropDay=(twOpenDropDay===d)?null:d;twDropSearch='';twRender();
-  if(twOpenDropDay){requestAnimationFrame(()=>{const el=document.getElementById('tw-adrop-'+d);if(!el)return;if(el.getBoundingClientRect().bottom>window.innerHeight-100)el.classList.add('flip');const inp=el.querySelector('.tw-drop-search');if(inp)inp.focus();});}
+  e.stopPropagation();twOpenDropDay=(twOpenDropDay===d)?null:d;twDropSearch='';
+  if(twOpenDropDay){
+    const btn=e.currentTarget||e.target?.closest?.('.tw-dabtn');
+    const r=btn?.getBoundingClientRect?.();
+    if(r){const below=window.innerHeight-r.bottom-90,above=r.top-60;twDropFlip=below<300&&above>below;}else twDropFlip=false;
+  }
+  twRender();
+  if(twOpenDropDay){requestAnimationFrame(()=>{const el=document.getElementById('tw-adrop-'+d);if(!el)return;const inp=el.querySelector('.tw-drop-search');if(inp)inp.focus();});}
 }
 function _isXDid(sid){return sid.includes('::extra::');}
 function _parseXDid(sid){const p=sid.split('::extra::');return{realId:p[0],date:p[1]};}
@@ -3773,6 +3837,11 @@ function twAssignTask(tid,d,e){
   e.stopPropagation();
   tasks=tasks.map(t=>{
     if(t.id!==tid)return t;
+    // 每月X號：主日期不用於排程，一律加到額外排程日才會顯示
+    if(t.freqType==='monthly'&&t.freqVal>0){
+      const extra=t.extraDates||[];
+      return extra.includes(d)?t:{...t,extraDates:[...extra,d]};
+    }
     // 尚未有日期 → 直接設主日期
     if(!t.plannedDate)return{...t,plannedDate:d,status:'待辦'};
     // 該天已在主日期
@@ -3828,10 +3897,11 @@ function twToggleDone(sid, stype, dateStr){
     // ── 每N天定期任務完成（當次 plannedDate）→ 前進到下次日期 ──
     const daysTask=tasks.find(t=>t.id===sid&&t.freqType==='days'&&t.freqVal>0);
     if(daysTask&&daysTask.status!=='已完成'){
-      const nextDate=addD(dateStr,daysTask.freqVal);
+      // 若「下一次」曾在 To do 被移到別天（daysNextFrom），完成本次後直接跳到那天
+      const nextDate=(daysTask.daysNextFrom&&daysTask.daysNextFrom>dateStr)?daysTask.daysNextFrom:addD(dateStr,daysTask.freqVal);
       const hist=[...(daysTask.completionHistory||[])];
       if(!hist.includes(dateStr))hist.push(dateStr);
-      tasks=tasks.map(t=>t.id===sid?{...t,plannedDate:nextDate,completionHistory:hist,status:'待辦'}:t);
+      tasks=tasks.map(t=>{if(t.id!==sid)return t;const{daysNextFrom:_dn,...r}=t;return{...r,plannedDate:nextDate,completionHistory:hist,status:'待辦'};});
       saveData();showToast(`✅ 完成！下次在 ${fmtD(nextDate)}`);twRender();return;
     }
     // ── 額外排程日 (extraDates) 入口 ──
@@ -3864,9 +3934,24 @@ function twToggleDone(sid, stype, dateStr){
         if(h.id!==realId)return h;
         const hist=h.history||[];
         if(hist.includes(date)){
-          return{...h,history:hist.filter(x=>x!==date)};
+          // 取消完成：若它是上次完成日，退回到剩下紀錄中最近的一次
+          const remain=hist.filter(x=>x!==date);
+          const o={...h,history:remain};
+          if(h.lastCompleted===date){
+            o.lastCompleted=_hwLatestDone(remain);
+            // 下次提醒若是由這次完成算出來的，也退回依前一次完成日計算
+            const nx=d=>{let r=addD(d,h.frequency);if(h.weekendMode)r=nextWeekend(r);return r;};
+            if(h.frequency>0&&o.lastCompleted&&h.reminderDate===nx(date))o.reminderDate=nx(o.lastCompleted);
+          }
+          return o;
         }else{
-          return{...h,history:[...hist,date]};
+          // 完成額外加排的日子：若比上次完成日新，更新上次完成日，並從這天重算下次提醒
+          const o={...h,history:[...hist,date]};
+          if(!h.lastCompleted||date>=h.lastCompleted){
+            o.lastCompleted=date;
+            if(h.frequency>0){let nr=addD(date,h.frequency);if(h.weekendMode)nr=nextWeekend(nr);o.reminderDate=nr;}
+          }
+          return o;
         }
       });
       saveData();showToast('家事狀態已更新');twRender();return;
@@ -3881,7 +3966,9 @@ function twToggleDone(sid, stype, dateStr){
     // 項目在畫面上短暫出現不一致的重複筆數。改成跟其他地方一致的 .map() 寫法較安全。
     if(hist.includes(dateStr)){
       // 取消完成：從歷史紀錄移除，並將提醒日退回這一天
-      housework=housework.map(h=>h.id!==sid?h:{...h,history:hist.filter(x=>x!==dateStr),reminderDate:dateStr});
+      // 上次完成日一併退回到剩下紀錄中最近的一次
+      const remain=hist.filter(x=>x!==dateStr);
+      housework=housework.map(h=>h.id!==sid?h:{...h,history:remain,reminderDate:dateStr,lastCompleted:h.lastCompleted===dateStr?_hwLatestDone(remain):h.lastCompleted});
       showToast('已取消完成');
     } else {
       // 勾選完成：加入歷史紀錄，並計算下一次提醒日
@@ -3896,6 +3983,8 @@ function twToggleDone(sid, stype, dateStr){
   }
   twRender();
 }
+// 家事完成紀錄中最近的一天（沒有則回傳空字串）
+function _hwLatestDone(hist){return (hist||[]).slice().sort().pop()||'';}
 function twOpenDelay(sid,stype,e){
   e.stopPropagation();
   let actualSid=sid;
@@ -4010,9 +4099,28 @@ function _applyDelayTo(newDate, target){
         const extraStatus={...(t.extraDatesStatus||{})};delete extraStatus[oldDate];
         return{...t,extraDates:[...extra,newDate],extraDatesStatus:extraStatus};
       });
+    } else if(typeof origSid==='string'&&origSid.startsWith('DAYSFUT::')){
+      // 每N天的「之後某一次」：本次保留不動，下一次改從新日期起算（之後每N天）
+      tasks=tasks.map(x=>{
+        if(x.id!==sid)return x;
+        if(x.plannedDate&&newDate>x.plannedDate)return{...x,daysNextFrom:newDate};
+        const{daysNextFrom:_dn,...r}=x;
+        return{...r,plannedDate:newDate,status:'延後'};
+      });
     } else {
-      // 主日期（plannedDate）或 DAYSFUT/VIRTUAL → 改 plannedDate
-      tasks=tasks.map(x=>x.id===sid?{...x,plannedDate:newDate,status:'延後'}:x);
+      // 主日期（plannedDate）或 VIRTUAL → 改 plannedDate
+      tasks=tasks.map(x=>{
+        if(x.id!==sid)return x;
+        const o={...x,plannedDate:newDate,status:'延後'};
+        // 每N天：本次移到新日期，若原本記錄的下一次已不在新日期之後就清掉，改從新日期每N天重算
+        if(o.daysNextFrom&&o.daysNextFrom<=newDate)delete o.daysNextFrom;
+        // 月定期「自然日期」上的 instance 被移走：記下原日期，避免原日期又冒出一筆、移走的那筆反而消失
+        if(x.templateId&&!x.originalMonthlyDate&&x.plannedDate){
+          const tm=tasks.find(y=>y.id===x.templateId&&!y.templateId);
+          if(tm&&tm.freqType==='monthly')o.originalMonthlyDate=x.plannedDate;
+        }
+        return o;
+      });
     }
   } else {
     if(_isXDid(origSid)){
@@ -4039,7 +4147,7 @@ function twApplyCustomDelay() {
   saveData();
   twCloseDelay();
   showToast('已延後至 ' + fmtD(val));
-  twJumpToDate(val);
+  twRender(); // 留在目前畫面，不跳到延後的日期
 }
 function twApplyDelay(days){
   if(!twDelayTarget)return;
@@ -4064,7 +4172,7 @@ function twApplyDelay(days){
   const newDate=addD(base,days);
   _applyDelayTo(newDate, savedTarget);
   saveData();twCloseDelay();showToast('已延後至 '+fmtD(newDate));
-  twJumpToDate(newDate);
+  twRender(); // 留在目前畫面，不跳到延後的日期
 }
 function twRemoveItem(sid, stype, e) {
   e.stopPropagation();
@@ -4167,8 +4275,14 @@ function twDrop(x,y){
   const {sid,stype}=twDrag;
   const currentDate=twDrag.startEl?.dataset.date;
   if(targetDate===currentDate){showToast('已在同一天','info');return;}
-  if(stype==='task'){tasks=tasks.map(t=>t.id===sid?{...t,plannedDate:targetDate}:t);}
-  else{housework=housework.map(h=>h.id===sid?{...h,reminderDate:targetDate}:h);}
+  // 與「延後」共用同一套邏輯：額外排程日、每N天之後的某一次、月定期 instance 都能正確移動，
+  // 並讓之後的提醒日跟著新日期重算
+  let realSid=sid;
+  if(_isXDid(sid))realSid=_parseXDid(sid).realId;
+  else if(stype==='task'&&typeof sid==='string'&&sid.startsWith('DAYSFUT::'))realSid=sid.split('::')[1];
+  const item=stype==='task'?tasks.find(t=>t.id===realSid):housework.find(h=>h.id===realSid);
+  if(!item){showToast('找不到項目','error');return;}
+  _applyDelayTo(targetDate,{sid:realSid,stype,origSid:sid});
   saveData();twOpenDays.add(targetDate);showToast('已移至 '+fmtD(targetDate));
 }
 function twCleanup(){
@@ -5087,6 +5201,7 @@ function shopAddFromRestock(invId){
 function shopParsePrice(s){const n=parseInt((s||'').replace(/[^0-9]/g,''));return isNaN(n)?0:n;}
 
 function shopRender(){
+  if(shopSubTab==='stats'){shopRenderStats();return;}
   const isDone=shopSubTab==='done';
   let list=shopList.filter(i=>i.done===isDone&&matchOwner(i));
   if(!isDone){
@@ -5423,7 +5538,7 @@ function shopSaveItem(){
   const finalLinks=[...shopFormLinks];
   if(shopEditingId){
     const it=shopList.find(x=>x.id===shopEditingId);
-    if(it){it.name=name;it.prio=shopFormPrio;it.src=shopFormSrc;it.cat=document.getElementById('shop-f-cat').value;it.links=finalLinks;it.link='';it.price=price;it.note=document.getElementById('shop-f-note').value.trim();it.store=(shopFormSrc==='實體店'||shopFormSrc==='其他')?document.getElementById('shop-f-store').value.trim():'';it.owner=shopOwnerForm;if(it.done){it.stars=shopEditStar;it.reviewNote=document.getElementById('shop-f-review-note').value.trim();}}
+    if(it){it.name=name;it.prio=shopFormPrio;it.src=shopFormSrc;it.cat=document.getElementById('shop-f-cat').value;it.links=finalLinks;it.link='';it.price=price;it.note=document.getElementById('shop-f-note').value.trim();it.store=(shopFormSrc==='實體店'||shopFormSrc==='其他')?document.getElementById('shop-f-store').value.trim():'';it.owner=shopOwnerForm;if(it.done){it.reviewPrice=price;it.stars=shopEditStar;it.reviewNote=document.getElementById('shop-f-review-note').value.trim();}}
   } else {
     shopList.unshift({id:'shop-'+Date.now()+'-'+Math.random().toString(36).slice(2,5),name,prio:shopFormPrio,cat:document.getElementById('shop-f-cat').value,src:shopFormSrc,store:(shopFormSrc==='實體店'||shopFormSrc==='其他')?document.getElementById('shop-f-store').value.trim():'',links:finalLinks,link:'',price,note:document.getElementById('shop-f-note').value.trim(),done:false,shopStatus:'buy',restock:false,restockId:null,date:todayStr,stars:0,reviewNote:'',reviewPrice:'',owner:shopOwnerForm});
   }
@@ -5533,10 +5648,50 @@ function shopSetSub(mode){
   document.getElementById('shop-st-buy').classList.toggle('on',mode==='buy');
   document.getElementById('shop-st-done').classList.toggle('on',mode==='done');
   const stR=document.getElementById('shop-st-restock');if(stR)stR.classList.toggle('on',mode==='restock');
+  const stS=document.getElementById('shop-st-stats');if(stS)stS.classList.toggle('on',mode==='stats');
+  const sPanel=document.getElementById('shop-stats-panel');if(sPanel)sPanel.style.display=mode==='stats'?'block':'none';
   document.getElementById('shop-buy-panel').style.display=mode==='buy'?'flex':'none';
   document.getElementById('shop-done-panel').style.display=mode==='done'?'block':'none';
   const rPanel=document.getElementById('shop-restock-panel');if(rPanel)rPanel.style.display=mode==='restock'?'block':'none';
   if(mode==='restock'){shopRenderRestock();}else{shopRender();}
+}
+// ── 月統計：已購買項目依「購買日」所在月份、依類別統計件數與金額 ──
+let shopStatsMonth='',shopStatsOpenCat=null;
+function shopStatsShift(n){
+  const [y,m]=(shopStatsMonth||todayStr.slice(0,7)).split('-').map(Number);
+  const d=new Date(y,m-1+n,1);
+  shopStatsMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  shopStatsOpenCat=null;shopRenderStats();
+}
+function shopStatsToggleCat(c){shopStatsOpenCat=shopStatsOpenCat===c?null:c;shopRenderStats();}
+function shopRenderStats(){
+  const el=document.getElementById('shop-stats-body');if(!el)return;
+  if(!shopStatsMonth)shopStatsMonth=todayStr.slice(0,7);
+  const mo=shopStatsMonth,[y,m]=mo.split('-');
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const items=shopList.filter(i=>i.done&&matchOwner(i)&&((i.buyDate||i.date||'').slice(0,7)===mo));
+  const amt=i=>shopParsePrice(i.price||i.reviewPrice); // 以清單上顯示、可再修改的金額為準
+  const groups={};
+  items.forEach(i=>{const c=i.cat||'其他';(groups[c]=groups[c]||{cat:c,amount:0,count:0,list:[]});groups[c].amount+=amt(i);groups[c].count++;groups[c].list.push(i);});
+  const cats=Object.values(groups).sort((a,b)=>b.amount-a.amount||b.count-a.count);
+  const total=cats.reduce((a,g)=>a+g.amount,0),noPrice=items.filter(i=>!amt(i)).length;
+  const fmt=n=>'$'+n.toLocaleString('zh-TW');
+  const navBtn=(n,icon)=>`<button onclick="shopStatsShift(${n})" style="width:32px;height:32px;border:none;background:var(--surface);border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm)"><span class="material-symbols-outlined" style="font-size:20px;color:#64748b">${icon}</span></button>`;
+  let html=`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">${navBtn(-1,'chevron_left')}<div style="font-size:15px;font-weight:700;color:var(--text-primary)">${y} 年 ${Number(m)} 月</div>${navBtn(1,'chevron_right')}</div>`;
+  html+=`<div style="background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-end">
+    <div><div style="font-size:11px;color:var(--text-muted)">本月花費</div><div style="font-size:24px;font-weight:700;color:var(--primary)">${fmt(total)}</div></div>
+    <div style="text-align:right;font-size:12px;color:var(--text-muted)">${items.length} 件${noPrice?`<div style="font-size:10px">（${noPrice} 件未填價格）</div>`:''}</div></div>`;
+  if(!items.length){html+=`<div style="text-align:center;padding:32px 16px;color:var(--text-muted);font-size:13px">這個月沒有購買紀錄</div>`;el.innerHTML=html;return;}
+  html+=cats.map(g=>{
+    const pct=total?Math.round(g.amount/total*100):0,open=shopStatsOpenCat===g.cat;
+    const rows=open?g.list.slice().sort((a,b)=>(b.buyDate||b.date||'').localeCompare(a.buyDate||a.date||'')).map(i=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px dashed var(--border-light);font-size:12px"><span style="color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.name)}<span style="color:var(--text-muted);margin-left:6px">${fmtD(i.buyDate||i.date)}</span></span><span style="flex-shrink:0;color:${amt(i)?'var(--text-primary)':'var(--text-muted)'}">${amt(i)?fmt(amt(i)):'未填'}</span></div>`).join(''):'';
+    return `<div style="background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:6px">
+      <div onclick="shopStatsToggleCat('${esc(g.cat)}')" style="cursor:pointer">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span style="font-weight:600;color:var(--text-primary)">${esc(g.cat)} <span style="font-weight:400;color:var(--text-muted);font-size:11px">${g.count} 件</span></span><span style="display:flex;align-items:center;gap:6px"><b style="color:var(--text-primary)">${fmt(g.amount)}</b><span style="font-size:11px;color:var(--text-muted);min-width:30px;text-align:right">${pct}%</span><span class="material-symbols-outlined" style="font-size:18px;color:#b0bbc8;transition:transform .2s;${open?'transform:rotate(180deg)':''}">expand_more</span></span></div>
+        <div style="height:6px;background:var(--bg);border-radius:99px;margin-top:6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--primary);border-radius:99px"></div></div>
+      </div>${rows?`<div style="margin-top:6px">${rows}</div>`:''}</div>`;
+  }).join('');
+  el.innerHTML=html;
 }
 // ══ END SHOPPING LIST ═══════════════════════════════════════════════════
 
