@@ -907,7 +907,6 @@
   <div class="shop-sub-tabs">
     <button class="shop-stab on" id="shop-st-buy" onclick="shopSetSub('buy')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">shopping_cart</span> 待購買</button>
     <button class="shop-stab" id="shop-st-done" onclick="shopSetSub('done')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">task_alt</span> 已購買</button>
-    <button class="shop-stab" id="shop-st-stats" onclick="shopSetSub('stats')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">bar_chart</span> 月統計</button>
     <button class="shop-stab" id="shop-st-restock" onclick="shopSetSub('restock')"><span class="material-symbols-outlined" style="font-size:13px;vertical-align:-2px">inventory_2</span> 補貨追蹤<span id="shop-restock-badge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:0 5px;font-size:9px;margin-left:3px;font-weight:700"></span></button>
   </div>
   <div id="shop-buy-panel" class="shop-body">
@@ -964,7 +963,8 @@
         <input type="text" id="shop-done-search" placeholder="搜尋購買紀錄…" oninput="shopSetDoneSearch(this.value)"
           style="border:none;outline:none;background:transparent;flex:1;font-size:12px;color:var(--text-primary)">
       </div>
-      <div class="shop-filter-box">
+      <div id="shop-stats-body"></div>
+      <div class="shop-filter-box" style="display:none"><!-- 已購買已改用上方月份＋類別統計篩選 -->
         <div class="shop-filter-header" onclick="shopToggleDoneFilter()">
           <div class="shop-filter-header-left">
             <span class="material-symbols-outlined" style="font-size:15px;color:var(--text-muted)">tune</span>篩選
@@ -1002,9 +1002,6 @@
     <div class="shop-body" style="padding-top:0">
       <div id="shop-done-list"></div>
     </div>
-  </div>
-  <div id="shop-stats-panel" style="display:none;max-width:640px;margin:0 auto;padding:10px 14px 90px">
-    <div id="shop-stats-body"></div>
   </div>
   <div id="shop-restock-panel" style="display:none;max-width:640px;margin:0 auto;padding:6px 0">
     <div id="shop-restock-list"></div>
@@ -1065,7 +1062,8 @@
         <button type="button" onclick="shopAddLink()" style="padding:10px 14px;border:none;background:var(--primary);color:#fff;border-radius:var(--radius-sm);font-size:16px;cursor:pointer;line-height:1">＋</button>
       </div>
     </div>
-    <div class="form-group"><label>預算（選填）</label><input type="text" id="shop-f-price" placeholder="NT$..."></div>
+    <div class="form-group" id="shop-f-buydate-group" style="display:none"><label>購買日期</label><input type="date" id="shop-f-buydate"></div>
+    <div class="form-group"><label id="shop-f-price-label">預算（選填）</label><input type="text" id="shop-f-price" placeholder="NT$..."></div>
     <div class="form-group"><label>備註（選填）</label><input type="text" id="shop-f-note" placeholder="顏色、尺寸、等特價..."></div>
     <div class="form-group"><label>歸屬</label>
       <div class="shop-prio-seg" id="shop-owner-seg">
@@ -5201,7 +5199,7 @@ function shopAddFromRestock(invId){
 function shopParsePrice(s){const n=parseInt((s||'').replace(/[^0-9]/g,''));return isNaN(n)?0:n;}
 
 function shopRender(){
-  if(shopSubTab==='stats'){shopRenderStats();return;}
+  if(shopSubTab==='stats')shopSubTab='done';
   const isDone=shopSubTab==='done';
   let list=shopList.filter(i=>i.done===isDone&&matchOwner(i));
   if(!isDone){
@@ -5217,16 +5215,20 @@ function shopRender(){
     list.sort((a,b)=>(a.shopStatus==='transit'?0:1)-(b.shopStatus==='transit'?0:1));
   } else {
     if(shopDoneSearch){const q=shopDoneSearch.toLowerCase();list=list.filter(i=>(i.name||'').toLowerCase().includes(q)||(i.note||'').toLowerCase().includes(q));}
-    if(shopDoneCat!=='all') list=list.filter(i=>i.cat===shopDoneCat);
+    if(shopDoneCat!=='all') list=list.filter(i=>(i.cat||'其他')===shopDoneCat);
+    // 已購買＋月統計合併：未搜尋時只列出所選月份（依購買日）；搜尋時跨所有月份
+    if(!shopStatsMonth)shopStatsMonth=todayStr.slice(0,7);
+    if(!shopDoneSearch) list=list.filter(i=>(i.buyDate||i.date||'').slice(0,7)===shopStatsMonth);
     const dfFrom=document.getElementById('shop-done-date-from')?.value||'';
     const dfTo=document.getElementById('shop-done-date-to')?.value||'';
     if(dfFrom) list=list.filter(i=>i.buyDate&&i.buyDate>=dfFrom);
     if(dfTo)   list=list.filter(i=>i.buyDate&&i.buyDate<=dfTo);
-    list.sort((a,b)=>(b.date||'').localeCompare(a.date||'')); // newest first
+    list.sort((a,b)=>(b.buyDate||b.date||'').localeCompare(a.buyDate||a.date||'')); // 依購買日，新的在前
+    shopRenderStats();
   }
   const el=document.getElementById(isDone?'shop-done-list':'shop-buy-list');
   if(!el)return;
-  if(!list.length){el.innerHTML=`<div style="text-align:center;padding:32px 16px;color:var(--text-muted);font-size:13px">${isDone?'還沒有購買紀錄！':'清單空空的，點右上角新增吧！'}</div>`;return;}
+  if(!list.length){el.innerHTML=`<div style="text-align:center;padding:32px 16px;color:var(--text-muted);font-size:13px">${isDone?(shopDoneSearch?'找不到符合的購買紀錄':'這個月沒有購買紀錄'):'清單空空的，點右上角新增吧！'}</div>`;return;}
   // 🌟 防呆：單一項目資料格式異常時（例如舊資料裡 stars/buyDate/name 型別不對），
   // 不能讓 map() 整個中斷、導致清單畫面完全沒更新（看起來像「跳頁後版面壞掉」）。
   // 用 try/catch 包住單一項目的渲染，異常時跳過該項目並在 console 留下警告，其餘項目正常顯示。
@@ -5475,6 +5477,7 @@ function shopAddLink(){
 function shopRemoveLink(idx){shopFormLinks.splice(idx,1);shopRenderLinksList();}
 function shopOpenAdd(){
   shopEditingId=null; shopFormPrio=1; shopFormSrc='全聯'; shopEditStar=0; const _rs=document.getElementById('shop-done-review-section');if(_rs)_rs.style.display='none';
+  const _bdG=document.getElementById('shop-f-buydate-group');if(_bdG)_bdG.style.display='none';const _pl=document.getElementById('shop-f-price-label');if(_pl)_pl.textContent='預算（選填）';
   document.getElementById('shop-modal-title').textContent='新增購物項目';
   document.getElementById('shop-edit-id').value='';
   ['shop-f-name','shop-f-price','shop-f-note'].forEach(id=>document.getElementById(id).value='');
@@ -5504,6 +5507,10 @@ function shopOpenEdit(id){
   document.querySelectorAll('#shop-form-src-row .shop-chip').forEach(b=>b.classList.toggle('on',b.textContent.trim()===shopFormSrc));
   const _storeInp=document.getElementById('shop-f-store');
   if(_storeInp){_storeInp.value=it.store||'';_storeInp.style.display=(['實體店','其他'].includes(shopFormSrc))?'block':'none';}
+  // 已購買的項目：可修改購買日期，金額欄位改稱「金額」
+  const _bdG=document.getElementById('shop-f-buydate-group');if(_bdG)_bdG.style.display=it.done?'block':'none';
+  const _bd=document.getElementById('shop-f-buydate');if(_bd)_bd.value=it.done?(it.buyDate||it.date||''):'';
+  const _pl=document.getElementById('shop-f-price-label');if(_pl)_pl.textContent=it.done?'金額':'預算（選填）';
   const _revSec=document.getElementById('shop-done-review-section');
   if(_revSec){
     if(it.done){
@@ -5538,7 +5545,7 @@ function shopSaveItem(){
   const finalLinks=[...shopFormLinks];
   if(shopEditingId){
     const it=shopList.find(x=>x.id===shopEditingId);
-    if(it){it.name=name;it.prio=shopFormPrio;it.src=shopFormSrc;it.cat=document.getElementById('shop-f-cat').value;it.links=finalLinks;it.link='';it.price=price;it.note=document.getElementById('shop-f-note').value.trim();it.store=(shopFormSrc==='實體店'||shopFormSrc==='其他')?document.getElementById('shop-f-store').value.trim():'';it.owner=shopOwnerForm;if(it.done){it.reviewPrice=price;it.stars=shopEditStar;it.reviewNote=document.getElementById('shop-f-review-note').value.trim();}}
+    if(it){it.name=name;it.prio=shopFormPrio;it.src=shopFormSrc;it.cat=document.getElementById('shop-f-cat').value;it.links=finalLinks;it.link='';it.price=price;it.note=document.getElementById('shop-f-note').value.trim();it.store=(shopFormSrc==='實體店'||shopFormSrc==='其他')?document.getElementById('shop-f-store').value.trim():'';it.owner=shopOwnerForm;if(it.done){it.reviewPrice=price;const _bdv=document.getElementById('shop-f-buydate')?.value;if(_bdv)it.buyDate=_bdv;it.stars=shopEditStar;it.reviewNote=document.getElementById('shop-f-review-note').value.trim();}}
   } else {
     shopList.unshift({id:'shop-'+Date.now()+'-'+Math.random().toString(36).slice(2,5),name,prio:shopFormPrio,cat:document.getElementById('shop-f-cat').value,src:shopFormSrc,store:(shopFormSrc==='實體店'||shopFormSrc==='其他')?document.getElementById('shop-f-store').value.trim():'',links:finalLinks,link:'',price,note:document.getElementById('shop-f-note').value.trim(),done:false,shopStatus:'buy',restock:false,restockId:null,date:todayStr,stars:0,reviewNote:'',reviewPrice:'',owner:shopOwnerForm});
   }
@@ -5648,8 +5655,7 @@ function shopSetSub(mode){
   document.getElementById('shop-st-buy').classList.toggle('on',mode==='buy');
   document.getElementById('shop-st-done').classList.toggle('on',mode==='done');
   const stR=document.getElementById('shop-st-restock');if(stR)stR.classList.toggle('on',mode==='restock');
-  const stS=document.getElementById('shop-st-stats');if(stS)stS.classList.toggle('on',mode==='stats');
-  const sPanel=document.getElementById('shop-stats-panel');if(sPanel)sPanel.style.display=mode==='stats'?'block':'none';
+
   document.getElementById('shop-buy-panel').style.display=mode==='buy'?'flex':'none';
   document.getElementById('shop-done-panel').style.display=mode==='done'?'block':'none';
   const rPanel=document.getElementById('shop-restock-panel');if(rPanel)rPanel.style.display=mode==='restock'?'block':'none';
@@ -5661,9 +5667,10 @@ function shopStatsShift(n){
   const [y,m]=(shopStatsMonth||todayStr.slice(0,7)).split('-').map(Number);
   const d=new Date(y,m-1+n,1);
   shopStatsMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
-  shopStatsOpenCat=null;shopRenderStats();
+  shopDoneCat='all';shopOpenCardId=null;shopRender();
 }
-function shopStatsToggleCat(c){shopStatsOpenCat=shopStatsOpenCat===c?null:c;shopRenderStats();}
+// 點類別：下方清單只顯示該類別；再點一次取消
+function shopStatsToggleCat(c){shopDoneCat=shopDoneCat===c?'all':c;shopOpenCardId=null;shopRender();}
 function shopRenderStats(){
   const el=document.getElementById('shop-stats-body');if(!el)return;
   if(!shopStatsMonth)shopStatsMonth=todayStr.slice(0,7);
@@ -5672,25 +5679,26 @@ function shopRenderStats(){
   const items=shopList.filter(i=>i.done&&matchOwner(i)&&((i.buyDate||i.date||'').slice(0,7)===mo));
   const amt=i=>shopParsePrice(i.price||i.reviewPrice); // 以清單上顯示、可再修改的金額為準
   const groups={};
-  items.forEach(i=>{const c=i.cat||'其他';(groups[c]=groups[c]||{cat:c,amount:0,count:0,list:[]});groups[c].amount+=amt(i);groups[c].count++;groups[c].list.push(i);});
+  items.forEach(i=>{const c=i.cat||'其他';(groups[c]=groups[c]||{cat:c,amount:0,count:0});groups[c].amount+=amt(i);groups[c].count++;});
   const cats=Object.values(groups).sort((a,b)=>b.amount-a.amount||b.count-a.count);
   const total=cats.reduce((a,g)=>a+g.amount,0),noPrice=items.filter(i=>!amt(i)).length;
   const fmt=n=>'$'+n.toLocaleString('zh-TW');
-  const navBtn=(n,icon)=>`<button onclick="shopStatsShift(${n})" style="width:32px;height:32px;border:none;background:var(--surface);border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm)"><span class="material-symbols-outlined" style="font-size:20px;color:#64748b">${icon}</span></button>`;
-  let html=`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">${navBtn(-1,'chevron_left')}<div style="font-size:15px;font-weight:700;color:var(--text-primary)">${y} 年 ${Number(m)} 月</div>${navBtn(1,'chevron_right')}</div>`;
-  html+=`<div style="background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-end">
-    <div><div style="font-size:11px;color:var(--text-muted)">本月花費</div><div style="font-size:24px;font-weight:700;color:var(--primary)">${fmt(total)}</div></div>
-    <div style="text-align:right;font-size:12px;color:var(--text-muted)">${items.length} 件${noPrice?`<div style="font-size:10px">（${noPrice} 件未填價格）</div>`:''}</div></div>`;
-  if(!items.length){html+=`<div style="text-align:center;padding:32px 16px;color:var(--text-muted);font-size:13px">這個月沒有購買紀錄</div>`;el.innerHTML=html;return;}
+  const navBtn=(n,icon)=>`<button onclick="shopStatsShift(${n})" style="width:30px;height:30px;border:none;background:var(--surface);border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm)"><span class="material-symbols-outlined" style="font-size:20px;color:#64748b">${icon}</span></button>`;
+  const dim=shopDoneSearch?'opacity:.45;':'';
+  let html=`<div style="${dim}"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">${navBtn(-1,'chevron_left')}<div style="font-size:14px;font-weight:700;color:var(--text-primary)">${y} 年 ${Number(m)} 月</div>${navBtn(1,'chevron_right')}</div>`;
+  html+=`<div style="background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:${cats.length?'8px':'0'}"><div><div style="font-size:11px;color:var(--text-muted)">本月花費</div><div style="font-size:22px;font-weight:700;color:var(--primary)">${fmt(total)}</div></div>
+    <div style="text-align:right;font-size:12px;color:var(--text-muted)">${items.length} 件${noPrice?`<div style="font-size:10px">（${noPrice} 件未填金額）</div>`:''}</div></div>`;
   html+=cats.map(g=>{
-    const pct=total?Math.round(g.amount/total*100):0,open=shopStatsOpenCat===g.cat;
-    const rows=open?g.list.slice().sort((a,b)=>(b.buyDate||b.date||'').localeCompare(a.buyDate||a.date||'')).map(i=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px dashed var(--border-light);font-size:12px"><span style="color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.name)}<span style="color:var(--text-muted);margin-left:6px">${fmtD(i.buyDate||i.date)}</span></span><span style="flex-shrink:0;color:${amt(i)?'var(--text-primary)':'var(--text-muted)'}">${amt(i)?fmt(amt(i)):'未填'}</span></div>`).join(''):'';
-    return `<div style="background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:6px">
-      <div onclick="shopStatsToggleCat('${esc(g.cat)}')" style="cursor:pointer">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span style="font-weight:600;color:var(--text-primary)">${esc(g.cat)} <span style="font-weight:400;color:var(--text-muted);font-size:11px">${g.count} 件</span></span><span style="display:flex;align-items:center;gap:6px"><b style="color:var(--text-primary)">${fmt(g.amount)}</b><span style="font-size:11px;color:var(--text-muted);min-width:30px;text-align:right">${pct}%</span><span class="material-symbols-outlined" style="font-size:18px;color:#b0bbc8;transition:transform .2s;${open?'transform:rotate(180deg)':''}">expand_more</span></span></div>
-        <div style="height:6px;background:var(--bg);border-radius:99px;margin-top:6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--primary);border-radius:99px"></div></div>
-      </div>${rows?`<div style="margin-top:6px">${rows}</div>`:''}</div>`;
+    const pct=total?Math.round(g.amount/total*100):0,sel=shopDoneCat===g.cat;
+    return `<div onclick="shopStatsToggleCat('${esc(g.cat)}')" style="cursor:pointer;padding:6px 8px;margin:0 -8px;border-radius:8px;${sel?'background:var(--primary-light);':''}">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px"><span style="font-weight:600;color:${sel?'var(--primary)':'var(--text-primary)'}">${esc(g.cat)} <span style="font-weight:400;color:var(--text-muted);font-size:11px">${g.count} 件</span></span><span><b style="color:var(--text-primary)">${fmt(g.amount)}</b><span style="font-size:11px;color:var(--text-muted);display:inline-block;min-width:34px;text-align:right">${pct}%</span></span></div>
+        <div style="height:5px;background:var(--bg);border-radius:99px;margin-top:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--primary);border-radius:99px"></div></div>
+      </div>`;
   }).join('');
+  html+=`</div></div>`;
+  const hint=shopDoneSearch?'搜尋中：顯示所有月份的結果':(shopDoneCat!=='all'?`只顯示「${esc(shopDoneCat)}」・再點一次可取消`:'點類別可篩選下方清單・點項目右側 ⋮ 可修改');
+  html+=`<div style="font-size:11px;color:var(--text-muted);margin:0 2px 6px">${hint}</div>`;
   el.innerHTML=html;
 }
 // ══ END SHOPPING LIST ═══════════════════════════════════════════════════
